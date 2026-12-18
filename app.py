@@ -13,6 +13,8 @@ st.set_page_config(
     layout="centered"
 )
 
+
+# Load trained Random Forest model
 @st.cache_resource
 def load_model():
     model = joblib.load("scamshield_url_model.pkl")
@@ -22,9 +24,11 @@ def load_model():
 
     return model, features
 
+
 model, url_features = load_model()
 
 
+# Extract URL features
 def extract_url_features(url):
 
     url = url.strip()
@@ -33,13 +37,33 @@ def extract_url_features(url):
         url = "http://" + url
 
     parsed = urlparse(url)
-    hostname = parsed.hostname or ""
+    hostname = (parsed.hostname or "").lower()
 
+    # 1. IP address
     try:
         ipaddress.ip_address(hostname)
         having_ip = -1
+        subdomain = -1
     except ValueError:
         having_ip = 1
+
+        # 2. URL length
+        # 3. Shortening service
+        shortening_services = [
+            "bit.ly", "tinyurl.com", "goo.gl",
+            "t.co", "ow.ly", "is.gd",
+            "buff.ly", "adf.ly"
+        ]
+
+        # 4. Subdomain count
+        dots = hostname.count(".")
+
+        if dots <= 1:
+            subdomain = -1
+        elif dots == 2:
+            subdomain = 0
+        else:
+            subdomain = 1
 
     length = len(url)
 
@@ -50,38 +74,29 @@ def extract_url_features(url):
     else:
         url_length = 1
 
-    shortening_services = [
-        "bit.ly", "tinyurl.com", "goo.gl",
-        "t.co", "ow.ly", "is.gd",
-        "buff.ly", "adf.ly"
-    ]
-
     short_service = (
-        -1 if any(s in hostname.lower()
-                  for s in shortening_services) else 1
+        -1 if any(
+            service in hostname
+            for service in shortening_services
+        ) else 1
     )
 
+    # 5. @ symbol
     having_at = -1 if "@" in url else 1
 
+    # 6. Double slash redirecting
     after_scheme = re.sub(
         r"^https?://", "", url, flags=re.I
     )
 
     double_slash = -1 if "//" in after_scheme else 1
 
+    # 7. Hyphen in hostname
     prefix_suffix = -1 if "-" in hostname else 1
 
-    dots = hostname.count(".")
-
-    if dots <= 1:
-        subdomain = 1
-    elif dots == 2:
-        subdomain = 0
-    else:
-        subdomain = -1
-
+    # 8. HTTPS token in hostname
     https_token = (
-        -1 if "https" in hostname.lower() else 1
+        -1 if "https" in hostname else 1
     )
 
     return {
@@ -96,7 +111,9 @@ def extract_url_features(url):
     }
 
 
+# Website interface
 st.title("🛡️ ScamShield AI")
+
 st.subheader("Detect Scams. Stay Safe.")
 
 st.write(
@@ -110,20 +127,27 @@ url = st.text_input(
     placeholder="https://example.com"
 )
 
+
 if st.button("Analyze URL", use_container_width=True):
 
     if not url.strip():
+
         st.warning("Please enter a URL.")
 
     else:
-        parsed = urlparse(
+
+        normalized_url = (
             url if "://" in url else "http://" + url
         )
 
+        parsed = urlparse(normalized_url)
+
         if not parsed.hostname or "." not in parsed.hostname:
+
             st.error("Please enter a valid website URL.")
 
         else:
+
             features = extract_url_features(url)
 
             input_df = pd.DataFrame(
@@ -151,18 +175,23 @@ if st.button("Analyze URL", use_container_width=True):
             st.progress(float(probability))
 
             if prediction == -1:
+
                 st.error(
                     "⚠️ Potential Phishing Website — Be Careful!"
                 )
+
                 st.write(
                     "Avoid entering passwords or payment details."
                 )
+
             else:
+
                 st.success(
                     "Likely Legitimate Website"
                 )
 
             with st.expander("View Extracted URL Features"):
+
                 st.dataframe(input_df)
 
             st.warning(
@@ -170,6 +199,7 @@ if st.button("Analyze URL", use_container_width=True):
                 "Predictions can be incorrect. "
                 "A low phishing score does not guarantee safety."
             )
+
 
 st.divider()
 
